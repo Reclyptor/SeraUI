@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useAgentChat } from "../../hooks/useAgentChat";
+import { useThreadPresence } from "../../hooks/useThreadPresence";
 import { useChat } from "../../contexts/ChatContext";
 import { ChatMessage } from "../ChatMessage";
 import { ConfirmationCard } from "../ConfirmationCard";
@@ -22,7 +23,7 @@ export function SeraChat({
   initialModel,
   initialAgentID,
 }: SeraChatProps) {
-  const { refreshChats } = useChat();
+  const { refreshChats, markRead } = useChat();
   const {
     messages,
     sendMessage,
@@ -46,6 +47,13 @@ export function SeraChat({
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const hasNavigatedRef = useRef(false);
+
+  // Report presence while this thread is open + actively viewed, and clear its
+  // unread badge on open (covers deep links from ntfy notifications).
+  useThreadPresence(activeChatID);
+  useEffect(() => {
+    if (activeChatID) markRead(activeChatID);
+  }, [activeChatID, markRead]);
 
   // Update URL + refresh sidebar after streaming completes
   const prevLoadingRef = useRef(false);

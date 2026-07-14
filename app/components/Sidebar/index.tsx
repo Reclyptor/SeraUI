@@ -56,7 +56,7 @@ function ChatItem({
   isCollapsed,
   isActive,
 }: {
-  chat: { id: string; title: string };
+  chat: { id: string; title: string; unread: boolean };
   onClick: () => void;
   isCollapsed: boolean;
   isActive: boolean;
@@ -68,12 +68,18 @@ function ChatItem({
       type="button"
       onClick={onClick}
       className={clsx(
-        "w-full text-left px-3 py-2 rounded-lg text-sm truncate transition-colors",
+        "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-colors",
         "text-foreground-muted hover:text-foreground hover:bg-background-tertiary",
         isActive && "bg-background-tertiary text-foreground"
       )}
     >
-      {chat.title}
+      <span className="flex-1 truncate text-left">{chat.title}</span>
+      {chat.unread && (
+        <span
+          className="w-2 h-2 shrink-0 rounded-full bg-accent"
+          aria-label="Unread"
+        />
+      )}
     </button>
   );
 }
@@ -83,7 +89,7 @@ export function Sidebar() {
   const [contentCollapsed, setContentCollapsed] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
-  const { recentChats, startNewChat } = useChat();
+  const { recentChats, startNewChat, unreadChatIDs, markRead } = useChat();
 
   // Derive current chat ID from URL
   const currentChatID = pathname.match(/^\/chat\/(.+)/)?.[1] ?? null;
@@ -91,6 +97,7 @@ export function Sidebar() {
   const sidebarChats = recentChats.map((chat) => ({
     id: chat._id,
     title: chat.title,
+    unread: unreadChatIDs.has(chat._id),
   }));
 
   const handleNewChat = () => {
@@ -98,6 +105,7 @@ export function Sidebar() {
     router.push("/new");
   };
   const handleSelectChat = (chatID: string) => {
+    markRead(chatID);
     if (currentChatID === chatID) return;
     router.push(`/chat/${chatID}`);
   };
@@ -172,7 +180,7 @@ function SidebarContent({
 }: {
   isCollapsed: boolean;
   setIsCollapsed: (v: boolean) => void;
-  recentChats: { id: string; title: string }[];
+  recentChats: { id: string; title: string; unread: boolean }[];
   onNewChat: () => void;
   onSelectChat: (chatID: string) => void;
   currentChatID: string | null;

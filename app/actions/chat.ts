@@ -57,6 +57,7 @@ export interface ChatListItem {
   title: string;
   model?: string;
   agentID?: string;
+  unread?: boolean;
   createdAt: string;
   updatedAt: string;
 }
