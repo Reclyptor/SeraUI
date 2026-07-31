@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { auth } from "@/lib/auth";
+import { isUsableSession } from "@/lib/session";
 import { SERA_API_PREFIX, getSeraApiUrl } from "@/app/config/sera";
 import {
   buildSearchParams,
@@ -17,9 +18,11 @@ export class UnauthorizedError extends Error {
 async function authHeaders(): Promise<Record<string, string>> {
   // auth() verifies a real NextAuth session — replaces the old "any cookie
   // present means authenticated" gate that let unrelated cookies (theme,
-  // csrf) pass through unauthenticated.
+  // csrf) pass through unauthenticated. A session whose refresh failed is
+  // rejected here too: it still decrypts, but carries no access token, so
+  // forwarding it would only earn a 401 from SERA.
   const session = await auth();
-  if (!session) {
+  if (!isUsableSession(session)) {
     throw new UnauthorizedError();
   }
   const cookieStore = await cookies();
@@ -69,6 +72,12 @@ export async function seraFetch<T>(
   const response = await fetch(url, init);
 
   if (!response.ok) {
+    // Keep auth failures typed. Collapsing a 401 into a generic Error loses the
+    // one distinction callers need — "sign in again" versus "the backend broke"
+    // — and surfaces as an opaque server-side exception page.
+    if (response.status === 401) {
+      throw new UnauthorizedError();
+    }
     const text = await response.text().catch(() => "");
     throw new Error(
       parseErrorMessage(response.statusText, text, options.errorContext),

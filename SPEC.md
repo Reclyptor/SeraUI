@@ -63,7 +63,7 @@ SERAUI is the Next.js frontend for the SERA agentic AI platform. It renders the 
 +-- Dockerfile            # 3-stage build (deps -> builder -> production on node:22-alpine)
 +-- lib/                  # Server-only library code outside the App Router tree
 |   +-- auth.ts           # NextAuth config + OIDC discovery cache + refresh cache
-|   +-- auth-actions.ts   # signInWithAuthentik / signOutUser server actions
+|   +-- session.ts        # isUsableSession — shared server-side session validity gate
 |   +-- next-auth.d.ts    # Module augmentation for Session / JWT types
 +-- public/               # Static assets (sera.png, favicon, etc.)
 +-- app/                  # Next.js App Router root
@@ -285,6 +285,33 @@ Keying by `sub` is essential: a single module-scoped cache would leak one user's
 ### Sign-in / Sign-out
 
 `Sidebar` invokes `signOut({ callbackUrl: "/api/auth/signin" })` from `next-auth/react` directly (client-side) and lets the NextAuth signin route handler render the initial sign-in page. There are no server-side wrappers — the previous `lib/auth-actions.ts` was unused and has been removed.
+
+### Server-side Session Enforcement
+
+A failed refresh leaves a **zombie session**: the JWT callback clears
+`accessToken` but still returns a token, so the encrypted cookie keeps
+decrypting and both `auth()` and `req.auth` stay truthy. The session is
+authenticated in name only — any request forwarded to SERA carries no access
+token and returns 401 (`No access token in session`).
+
+`lib/session.ts` exports `isUsableSession(session)` as the single source of
+truth for this state: it returns `false` for a missing session **and** for one
+flagged `error === "RefreshError"`. Every server-side gate uses it, because
+testing presence alone (`!session`) admits the zombie:
+
+| Layer                       | Behavior when `isUsableSession` is false                |
+| --------------------------- | ------------------------------------------------------- |
+| `proxy.ts` (page routes)    | Redirect to `/api/auth/signin?callbackUrl=…`            |
+| `proxy.ts` (`/api/v1/agent`)| `401 { error: "Unauthorized" }`, no rewrite to SERA     |
+| `_client.ts` `authHeaders()`| Throw `UnauthorizedError` before any fetch is issued    |
+
+`seraFetch` additionally maps a `401` response to `UnauthorizedError` rather
+than a generic `Error`, so an auth failure stays distinguishable from a backend
+fault instead of surfacing as an opaque server-side exception page.
+
+Enforcement must happen at the middleware edge. `AuthProvider` (below) handles
+the same condition, but it is a client component: during SSR of a zombie
+session it never mounts, because the server render throws first.
 
 ### Client-side Reauth
 
